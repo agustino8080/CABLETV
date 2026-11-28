@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ALBER — Massive TS Station</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;900&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <!-- REPRODUCTOR MPEG-TS PROFESIONAL -->
+    <script src="https://cdn.jsdelivr.net/npm/mpegts.js@latest/dist/mpegts.min.js"></script>
+    <style>
+        :root { --neon: #00ff41; --gold: #ffaa00; --bg: #020402; --card-bg: rgba(0, 20, 0, 0.7); }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: var(--bg); color: var(--neon);
+            font-family: 'Rajdhani', sans-serif;
+            min-height: 100vh; overflow-x: hidden;
+            background-image: radial-gradient(circle at top right, #001d3d 0%, #020402 100%);
+        }
+
+        header { padding: 25px; text-align: center; border-bottom: 1px solid rgba(0, 255, 65, 0.2); background: rgba(0,0,0,0.5); }
+        header h1 { font-family: 'Orbitron'; letter-spacing: 4px; color: var(--gold); text-shadow: 0 0 15px var(--gold); font-size: 1.5rem; }
+
+        /* GRID DE TARJETAS */
+        #grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 15px; padding: 25px; max-width: 1600px; margin: 0 auto;
+        }
+
+        .card {
+            background: var(--card-bg); border: 1px solid rgba(0, 255, 65, 0.1);
+            border-radius: 10px; padding: 15px; text-align: center; cursor: pointer;
+            transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); position: relative;
+        }
+        .card:hover { border-color: var(--neon); transform: translateY(-5px); box-shadow: 0 8px 20px rgba(0, 255, 65, 0.3); background: rgba(0, 40, 0, 0.8); }
+        .card i { font-size: 2.2rem; color: var(--neon); margin-bottom: 10px; display: block; }
+        .card b { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px; color: #fff; display: block; height: 2.8em; overflow: hidden; font-family: 'Orbitron'; }
+
+        /* REPRODUCTOR ESPECIAL FLOTANTE */
+        #floatingPlayer {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.96); backdrop-filter: blur(20px);
+            display: none; align-items: center; justify-content: center; z-index: 10000;
+        }
+
+        .player-container {
+            width: 95%; max-width: 850px; position: relative;
+            border: 2px solid var(--neon); border-radius: 15px; overflow: hidden;
+            box-shadow: 0 0 60px rgba(0, 255, 65, 0.4); background: #000;
+        }
+
+        .aspect-ratio { position: relative; padding-bottom: 56.25%; height: 0; }
+        video { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+        .close-btn {
+            position: absolute; top: 20px; right: 20px;
+            background: #ff3366; color: #fff; border: none; padding: 10px 25px;
+            border-radius: 5px; cursor: pointer; font-family: 'Orbitron'; font-weight: 900;
+            z-index: 10001; transition: 0.3s;
+        }
+        .close-btn:hover { transform: scale(1.1); box-shadow: 0 0 15px #ff3366; }
+
+        #scanLog { font-size: 0.6rem; color: var(--neon); opacity: 0.8; text-align: center; margin-top: 8px; letter-spacing: 1px; }
+
+        /* BARRA DE CONTROL (PROXY ON/OFF) */
+        .control-bar {
+            display: flex; align-items: center; justify-content: center;
+            gap: 10px; flex-wrap: wrap; margin-top: 14px;
+        }
+        .toggle-btn {
+            border: 1px solid var(--neon); background: transparent; color: var(--neon);
+            font-family: 'Orbitron'; font-size: 0.65rem; letter-spacing: 1px;
+            padding: 8px 16px; border-radius: 6px; cursor: pointer; transition: 0.3s;
+        }
+        .toggle-btn:hover { box-shadow: 0 0 12px rgba(0,255,65,0.5); }
+        .toggle-btn.on { background: var(--neon); color: #020402; box-shadow: 0 0 12px rgba(0,255,65,0.6); }
+        .proxy-select {
+            background: rgba(0,20,0,0.8); color: var(--neon); border: 1px solid rgba(0,255,65,0.3);
+            border-radius: 6px; padding: 8px 10px; font-family: 'Rajdhani'; font-size: 0.7rem; cursor: pointer;
+        }
+        .proxy-select:disabled { opacity: 0.35; cursor: not-allowed; }
+
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-thumb { background: var(--neon); border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>ALBER_STATION_V17</h1>
+        <div class="control-bar">
+            <button id="proxyToggle" class="toggle-btn" onclick="toggleProxy()">PROXY: OFF</button>
+            <select id="proxySelect" class="proxy-select" onchange="changeProxy(this.value)" disabled>
+                <option value="0">Proxy 1 · Vercel (streaming)</option>
+                <option value="1">Proxy 2 · Cloudflare Worker</option>
+                <option value="2">Proxy 3 · Vercel antiguo</option>
+            </select>
+        </div>
+        <div id="scanLog">SISTEMA: ANALIZANDO NODOS MPEG-TS...</div>
+    </header>
+
+    <div id="grid">
+        <p style="text-align:center; grid-column: 1/-1; opacity:0.3; margin-top: 50px;">SINCRONIZANDO CON SATÉLITE GITHUB...</p>
+    </div>
+
+    <div id="floatingPlayer">
+        <button class="close-btn" onclick="closePlayer()">DESCONECTAR [X]</button>
+        <div class="player-container">
+            <div class="aspect-ratio">
+                <video id="videoElement" controls></video>
+            </div>
+            <div id="chanTitle" style="padding: 15px; text-align:center; font-family:Orbitron; font-size:0.7rem; color:var(--gold); background: rgba(0,0,0,0.6);">STREAM_CONNECTED // DECODING_TS</div>
+        </div>
+    </div>
+
+    <script>
+        const M3U_URL = "https://raw.githubusercontent.com/agustino8080/listam3u/refs/heads/main/astra190.m3u";
+        // Proxies HTTPS con RETRANSMISIÓN EN VIVO.
+        // Reemplaza las 2 primeras URLs por las de TU proxy una vez desplegado.
+        const PROXIES = [
+            "https://TU-PROYECTO.vercel.app/api/proxy?url=",         // Proxy 1: tu Vercel (streaming)
+            "https://TU-WORKER.TU-USUARIO.workers.dev/?url=",        // Proxy 2: tu Cloudflare Worker
+            "https://proxy-sage-nine-88.vercel.app/api/proxy?url=",  // Proxy 3: respaldo (NO transmite en vivo)
+        ];
+
+        let activeProxy = PROXIES[0];
+        let flvPlayer = null;
+        let useProxy = false; // MODO DIRECTO POR DEFECTO (el servidor de streams permite CORS)
+
+        // Devuelve la URL final: directa (sin proxy) o a través del proxy seleccionado
+        function buildUrl(u) {
+            return useProxy ? activeProxy + encodeURIComponent(u) : u;
+        }
+
+        // Activar / desactivar el proxy
+        function toggleProxy() {
+            useProxy = !useProxy;
+            const btn = document.getElementById('proxyToggle');
+            const sel = document.getElementById('proxySelect');
+            btn.textContent = 'PROXY: ' + (useProxy ? 'ON' : 'OFF');
+            btn.classList.toggle('on', useProxy);
+            sel.disabled = !useProxy;
+            init(); // recargar la lista con el nuevo modo
+        }
+
+        // Cambiar entre los proxies disponibles
+        function changeProxy(i) {
+            activeProxy = PROXIES[i];
+            init();
+        }
+
+        async function init() {
+            const log = document.getElementById('scanLog');
+            try {
+                // En modo directo no se usa proxy; en modo proxy se evita el bloqueo de CORS
+                const response = await fetch(buildUrl(M3U_URL));
+                const text = await response.text();
+                log.innerText = "SISTEMA: SEÑALES INTERCEPTADAS - " + (useProxy ? activeProxy.split('/')[2] : 'MODO DIRECTO');
+                parseM3U(text);
+            } catch(e) {
+                log.innerText = "SISTEMA: ERROR DE ENLACE - REINTENTANDO...";
+                setTimeout(init, 2000);
+            }
+        }
+
+        function parseM3U(text) {
+            const grid = document.getElementById('grid');
+            grid.innerHTML = "";
+
+            // Regex robusto para capturar Nombre y Link TS
+            const regex = /#EXTINF:.*?,(.*)[\r\n]+(http\S+)/g;
+            let match;
+            let count = 0;
+
+            while ((match = regex.exec(text)) !== null) {
+                const name = match[1].trim();
+                const url = match[2].trim();
+                if(name.includes("-----")) continue; // Saltar separadores
+
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.innerHTML = `<i class="fas fa-satellite-dish"></i><b>${name}</b>`;
+                card.onclick = () => openPlayer(url, name);
+                grid.appendChild(card);
+                count++;
+            }
+
+            if(count === 0) {
+                // Fallback si la lista viene en formato lineal
+                const lines = text.split('\n');
+                let currentName = "";
+                lines.forEach(line => {
+                    line = line.trim();
+                    if(line.startsWith("#EXTINF")) {
+                        currentName = line.split(',').pop().trim();
+                    } else if(line.startsWith("http")) {
+                        const card = document.createElement('div');
+                        card.className = 'card';
+                        card.innerHTML = `<i class="fas fa-satellite-dish"></i><b>${currentName || 'NODE_SIG'}</b>`;
+                        card.onclick = () => openPlayer(line, currentName);
+                        grid.appendChild(card);
+                    }
+                });
+            }
+        }
+
+        function openPlayer(url, name) {
+            const playerUI = document.getElementById('floatingPlayer');
+            const video = document.getElementById('videoElement');
+            const status = document.getElementById('chanTitle');
+
+            playerUI.style.display = 'flex';
+            status.innerText = "TUNNEL_LOCK >> " + name;
+
+            if (flvPlayer) {
+                flvPlayer.unload();
+                flvPlayer.detachMediaElement();
+                flvPlayer.destroy();
+                flvPlayer = null;
+            }
+
+            // REPRODUCCIÓN MPEG-TS: directa o vía proxy según el botón
+            const finalUrl = buildUrl(url);
+
+            if (mpegts.getFeatureList().mseLivePlayback) {
+                flvPlayer = mpegts.createPlayer({
+                    type: 'mse', // Modo Media Source para flujos TS
+                    isLive: true,
+                    url: finalUrl,
+                    enableWorker: true,
+                    stashInitialSize: 128
+                });
+                flvPlayer.attachMediaElement(video);
+                flvPlayer.load();
+                flvPlayer.play();
+
+                flvPlayer.on(mpegts.Events.ERROR, () => {
+                    status.innerText = "ERROR: SEÑAL PERDIDA O NODO CAÍDO";
+                    status.style.color = "#ff3366";
+                });
+            }
+        }
+
+        function closePlayer() {
+            if (flvPlayer) {
+                flvPlayer.pause();
+                flvPlayer.unload();
+                flvPlayer.detachMediaElement();
+                flvPlayer.destroy();
+                flvPlayer = null;
+            }
+            document.getElementById('floatingPlayer').style.display = 'none';
+        }
+
+        init();
+    </script>
+</body>
+</html>
